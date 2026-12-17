@@ -36,6 +36,19 @@
 <div id="coord-panel" hidden>
 <h3>Mentor discovery</h3><p class="muted">Only mentors who explicitly opted in and are marked available are listed. Suggestions require local approval and are not clinical triage.</p>
 <button id="load-mentors" type="button" class="secondary">Load eligible mentors</button><div id="mentor-list" class="results" aria-live="polite"></div>
+<h3>New mentorship request</h3>
+<form id="request-form" class="form-grid">
+<label>Institution<input name="institution" required minlength="2" maxlength="160"></label>
+<label>Country<input name="country" required minlength="2" maxlength="80"></label>
+<label>Request title<input name="title" required minlength="5" maxlength="160"></label>
+<label>Specialty<input name="specialty" required minlength="2" maxlength="120"></label>
+<label>Languages (comma-separated)<input name="languages" required placeholder="English, French"></label>
+<label>Duration (weeks)<input name="duration_weeks" type="number" min="1" max="52" value="8"></label>
+<label class="wide">Capacity-building goals (do not include patient-identifiable information)<textarea name="goals" required minlength="20" maxlength="1200" rows="3"></textarea></label>
+<button type="submit">Create mentorship request</button>
+</form><p id="request-status" class="notice" role="status"></p>
+<div class="toolbar"><h3>My mentorship requests</h3><button id="refresh-requests" class="secondary" type="button">Refresh requests</button></div>
+<div id="request-list" class="results" aria-live="polite"></div>
 <h3>Request peer-learning matches</h3>
 <form id="match-form" class="form-grid">
 <label>Required specialty<input name="specialty" required minlength="2"></label>
@@ -107,6 +120,34 @@ $('#profile-form').addEventListener('submit',async e=>{
   try { const r=await api('/api/mentors/me',{method:'PUT',body:JSON.stringify(body)}); message($('#profile-status'),r.discoverable?'Profile saved. You are discoverable to authenticated coordinators.':'Profile saved. You are not currently discoverable.'); }
   catch(err) { message($('#profile-status'),err.message,true); }
 });
+function renderRequests(target, entries) {
+  target.replaceChildren();
+  if (!entries.length) { const p=document.createElement('p');p.textContent='No mentorship requests yet.';target.append(p);return; }
+  entries.forEach(item=>{
+    const card=document.createElement('article');card.className='result-card';
+    const title=document.createElement('strong');title.textContent=item.title;
+    const detail=document.createElement('p');detail.textContent=[item.institution,item.country,item.specialty,item.duration_weeks+' weeks'].join(' · ');
+    const status=document.createElement('small');status.textContent='Status: '+item.status;
+    card.append(title,detail,status);
+    if(item.status!=='closed') {
+      const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='Close request';
+      close.addEventListener('click',async()=>{try{await api('/api/mentorship-requests/'+item.id,{method:'PATCH',body:JSON.stringify({status:'closed'})});await refreshRequests();}catch(err){message($('#request-status'),err.message,true);}});
+      card.append(close);
+    }
+    target.append(card);
+  });
+}
+async function refreshRequests(){
+  try{const r=await api('/api/mentorship-requests');renderRequests($('#request-list'),r.requests);}
+  catch(err){message($('#request-list'),err.message,true);}
+}
+$('#request-form').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.currentTarget;
+  const body={institution:f.elements.institution.value.trim(),country:f.elements.country.value.trim(),title:f.elements.title.value.trim(),specialty:f.elements.specialty.value.trim(),languages:f.elements.languages.value.split(',').map(x=>x.trim()).filter(Boolean),duration_weeks:Number(f.elements.duration_weeks.value),goals:f.elements.goals.value.trim()};
+  try{await api('/api/mentorship-requests',{method:'POST',body:JSON.stringify(body)});f.reset();f.elements.duration_weeks.value=8;message($('#request-status'),'Mentorship request created. It is visible to your account and administrators.');await refreshRequests();}
+  catch(err){message($('#request-status'),err.message,true);}
+});
+$('#refresh-requests').addEventListener('click',refreshRequests);
 $('#load-mentors').addEventListener('click',async()=>{
   try { const r=await api('/api/mentors/eligible'); renderCards($('#mentor-list'),r.mentors,'No opted-in and available mentors are currently listed.'); }
   catch(err) { message($('#mentor-list'),err.message,true); }

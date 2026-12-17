@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, DateTime, JSON, String, select
+from sqlalchemy import Boolean, DateTime, Integer, JSON, String, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.database import Base, engine, get_db
@@ -35,6 +35,24 @@ class MentorProfile(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class MentorshipRequest(Base):
+    __tablename__ = "mentorship_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_email: Mapped[str] = mapped_column(String(255), index=True)
+    institution: Mapped[str] = mapped_column(String(160))
+    country: Mapped[str] = mapped_column(String(80))
+    title: Mapped[str] = mapped_column(String(160))
+    specialty: Mapped[str] = mapped_column(String(120), index=True)
+    languages: Mapped[list] = mapped_column(JSON, default=list)
+    goals: Mapped[str] = mapped_column(String(1200))
+    duration_weeks: Mapped[int] = mapped_column(Integer, default=8)
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 Base.metadata.create_all(engine)
 app.include_router(auth_router)
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
@@ -54,6 +72,20 @@ class MatchRequest(BaseModel):
     specialty: str = Field(min_length=2, max_length=120)
     languages: list[str] = Field(default_factory=list, max_length=10)
     limit: int = Field(default=10, ge=1, le=50)
+
+
+class MentorshipRequestIn(BaseModel):
+    institution: str = Field(min_length=2, max_length=160)
+    country: str = Field(min_length=2, max_length=80)
+    title: str = Field(min_length=5, max_length=160)
+    specialty: str = Field(min_length=2, max_length=120)
+    languages: list[str] = Field(min_length=1, max_length=10)
+    goals: str = Field(min_length=20, max_length=1200)
+    duration_weeks: int = Field(default=8, ge=1, le=52)
+
+
+class MentorshipRequestStatusIn(BaseModel):
+    status: Literal["open", "under_review", "closed"]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -84,6 +116,49 @@ def indicators():
     data = pd.read_csv(path)
     return {"records": len(data), "columns": data.columns.tolist(),
             "source": "World Bank API", "patient_data": False}
+
+
+@app.post("/api/mentorship-requests")
+def create_mentorship_request(body: MentorshipRequestIn,
+        user: User = Depends(roles("admin", "coordinator", "local_clinician")),
+        db: Session = Depends(get_db)):
+    request = MentorshipRequest(owner_email=user.email, **body.model_dump())
+    db.add(request)
+    db.commit()
+    db.refresh(request)
+    audit(db, user.email, "mentorship_request_created")
+    return {"id": request.id, "status": request.status, "created": True}
+
+
+@app.get("/api/mentorship-requests")
+def list_mentorship_requests(user: User = Depends(roles("admin", "coordinator", "local_clinician")),
+                             db: Session = Depends(get_db)):
+    query = select(MentorshipRequest)
+    if user.role != "admin":
+        query = query.where(MentorshipRequest.owner_email == user.email)
+    rows = db.scalars(query.order_by(MentorshipRequest.updated_at.desc())).all()
+    return {"requests": [{
+        "id": r.id, "institution": r.institution, "country": r.country,
+        "title": r.title, "specialty": r.specialty, "languages": r.languages,
+        "goals": r.goals, "duration_weeks": r.duration_weeks,
+        "status": r.status, "created_at": r.created_at.isoformat()
+    } for r in rows], "count": len(rows)}
+
+
+@app.patch("/api/mentorship-requests/{request_id}")
+def update_mentorship_request(request_id: int, body: MentorshipRequestStatusIn,
+        user: User = Depends(roles("admin", "coordinator", "local_clinician")),
+        db: Session = Depends(get_db)):
+    request = db.get(MentorshipRequest, request_id)
+    if request is None:
+        raise HTTPException(status_code=404, detail="Mentorship request not found")
+    if user.role != "admin" and request.owner_email != user.email:
+        raise HTTPException(status_code=404, detail="Mentorship request not found")
+    request.status = body.status
+    request.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    audit(db, user.email, "mentorship_request_status_updated")
+    return {"id": request.id, "status": request.status}
 
 
 @app.put("/api/mentors/me")

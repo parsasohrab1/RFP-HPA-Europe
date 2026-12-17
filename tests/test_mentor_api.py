@@ -147,3 +147,48 @@ def test_unavailable_or_paused_mentor_is_not_discoverable(client):
     assert saved.status_code == 200
     assert saved.json()["discoverable"] is False
     assert client.get("/api/mentors/eligible", headers=headers).json()["count"] == 0
+
+
+def test_mentorship_request_lifecycle_and_owner_isolation(client):
+    coordinator = auth("coordinator@example.test")
+    body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Ophthalmology peer mentorship",
+        "specialty": "Ophthalmology",
+        "languages": ["English", "German"],
+        "goals": "Build local capacity for structured retinal image review.",
+        "duration_weeks": 12,
+    }
+    created = client.post("/api/mentorship-requests", json=body, headers=coordinator)
+    assert created.status_code == 200
+    request_id = created.json()["id"]
+
+    own = client.get("/api/mentorship-requests", headers=coordinator)
+    assert own.status_code == 200
+    assert own.json()["count"] == 1
+    assert own.json()["requests"][0]["status"] == "open"
+
+    denied = client.patch(f"/api/mentorship-requests/{request_id}",
+                          json={"status": "closed"}, headers=auth("viewer@example.test"))
+    assert denied.status_code == 403
+
+    closed = client.patch(f"/api/mentorship-requests/{request_id}",
+                          json={"status": "under_review"}, headers=coordinator)
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "under_review"
+
+
+def test_mentorship_requests_are_private_to_requesting_coordinator(client):
+    body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Neurology peer mentorship",
+        "specialty": "Neurology",
+        "languages": ["French"],
+        "goals": "Improve structured peer-to-peer learning in neurology.",
+        "duration_weeks": 6,
+    }
+    client.post("/api/mentorship-requests", json=body, headers=auth("coordinator@example.test"))
+    assert client.get("/api/mentorship-requests", headers=auth("coordinator@example.test")).json()["count"] == 1
+    assert client.get("/api/mentorship-requests", headers=auth("viewer@example.test")).status_code == 403
