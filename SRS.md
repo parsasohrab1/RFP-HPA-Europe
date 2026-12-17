@@ -29,3 +29,25 @@ AI may assist translation, summarisation and retrieval from approved references.
 
 ## Acceptance
 Synthetic workflow records can be viewed; local approval is required before match finalisation; aggregate indicators show denominator/source; no patient identifiers required; audit trail written; UI supports mobile/slow connections.
+
+
+## 7. Mentor profile and matching API (implemented prototype)
+
+The MVP persists mentor profiles in the configured SQLAlchemy database. The profile is owned by the authenticated account and is never editable by another mentor.
+
+| Endpoint | Method | Required role | Purpose |
+|---|---|---|---|
+| `/api/mentors/me` | PUT | `diaspora_mentor`, `admin` | Create or update own profile, explicit opt-in and availability |
+| `/api/mentors/me` | GET | `diaspora_mentor`, `admin` | Read own profile |
+| `/api/mentors/eligible` | GET | Authenticated user | List only opted-in mentors currently marked available |
+| `/api/match` | POST | `coordinator`, `local_clinician`, `admin` | Produce transparent peer-learning suggestions |
+
+### Consent and governance rules
+
+- A new profile defaults to `opt_in=false` and `availability=unavailable`; it is not discoverable until the mentor explicitly opts in and marks availability as `available`.
+- Mentors can pause or withdraw discoverability by changing either field through their own profile endpoint.
+- Match suggestions are not clinical triage, referrals, diagnosis, treatment recommendations, or care assignments.
+- Every match request is audit-logged. Local approval remains mandatory before any human-to-human introduction or activity.
+- The eligible-mentor endpoint requires authentication and exposes only display name, specialty, languages, and professional region; it does not expose account email or private biography.
+- Production deployment still requires privacy impact assessment, controller/processor agreements, retention policy, access review, and jurisdiction-specific legal review before any real personal or patient data is processed.
+
