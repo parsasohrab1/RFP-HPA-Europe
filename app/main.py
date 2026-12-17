@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
@@ -297,6 +298,15 @@ def respond_to_mentor_invitation(invitation_id: int, body: MentorInvitationStatu
 
 
 @app.post("/api/mentor-invitations/{invitation_id}/sessions")
+def _session_time_iso(value: datetime) -> str:
+    """Serialize database datetimes consistently as timezone-aware UTC."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        value = value.replace(tzinfo=timezone.utc)
+    else:
+        value = value.astimezone(timezone.utc)
+    return value.isoformat()
+
+
 def create_mentorship_session(invitation_id: int, body: MentorshipSessionIn,
         user: User = Depends(roles("admin", "coordinator", "local_clinician")),
         db: Session = Depends(get_db)):
@@ -315,14 +325,17 @@ def create_mentorship_session(invitation_id: int, body: MentorshipSessionIn,
     if body.scheduled_at.tzinfo is None or body.scheduled_at.utcoffset() is None:
         raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
     meeting_url = body.meeting_url.strip() if body.meeting_url else None
-    if meeting_url and not meeting_url.startswith("https://"):
-        raise HTTPException(status_code=422, detail="meeting_url must use HTTPS")
+    if meeting_url:
+        parsed_url = urlsplit(meeting_url)
+        if (parsed_url.scheme != "https" or not parsed_url.hostname
+                or parsed_url.username is not None or parsed_url.password is not None):
+            raise HTTPException(status_code=422, detail="meeting_url must be a valid HTTPS URL")
     session = MentorshipSession(
         invitation_id=invitation.id,
         mentorship_request_id=request.id,
         mentor_profile_id=invitation.mentor_profile_id,
         created_by=user.email,
-        scheduled_at=body.scheduled_at,
+        scheduled_at=body.scheduled_at.astimezone(timezone.utc),
         duration_minutes=body.duration_minutes,
         agenda=body.agenda,
         meeting_url=meeting_url,
@@ -332,7 +345,7 @@ def create_mentorship_session(invitation_id: int, body: MentorshipSessionIn,
     db.refresh(session)
     audit(db, user.email, "mentorship_session_scheduled")
     return {"id": session.id, "status": session.status,
-            "scheduled_at": session.scheduled_at.isoformat(),
+            "scheduled_at": _session_time_iso(session.scheduled_at),
             "duration_minutes": session.duration_minutes}
 
 
@@ -353,7 +366,7 @@ def list_mentorship_sessions(
     return {"sessions": [{
         "id": item.id, "invitation_id": item.invitation_id,
         "mentorship_request_id": item.mentorship_request_id,
-        "scheduled_at": item.scheduled_at.isoformat(),
+        "scheduled_at": _session_time_iso(item.scheduled_at),
         "duration_minutes": item.duration_minutes, "agenda": item.agenda,
         "meeting_url": item.meeting_url, "status": item.status
     } for item in rows], "count": len(rows)}
