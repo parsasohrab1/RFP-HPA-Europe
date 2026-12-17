@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, DateTime, Integer, JSON, String, select
+from sqlalchemy import Boolean, DateTime, Integer, JSON, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.database import Base, engine, get_db
@@ -148,6 +148,47 @@ def home():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "purpose": "peer-learning prototype", "clinical_decisions": False}
+
+
+@app.get("/api/metrics/summary")
+def metrics_summary(
+        user: User = Depends(roles("admin", "coordinator", "local_clinician")),
+        db: Session = Depends(get_db)):
+    """Return aggregate peer-learning workflow counts without exposing participant data."""
+    request_scope = [] if user.role == "admin" else [MentorshipRequest.owner_email == user.email]
+    invitation_scope = [] if user.role == "admin" else [MentorInvitation.created_by == user.email]
+    session_scope = [] if user.role == "admin" else [MentorshipSession.created_by == user.email]
+
+    def count(model, *conditions):
+        statement = select(func.count()).select_from(model)
+        if conditions:
+            statement = statement.where(*conditions)
+        return int(db.scalar(statement) or 0)
+
+    return {
+        "scope": "all" if user.role == "admin" else "own_workspace",
+        "requests": {
+            "total": count(MentorshipRequest, *request_scope),
+            "open": count(MentorshipRequest, *request_scope, MentorshipRequest.status == "open"),
+            "under_review": count(MentorshipRequest, *request_scope, MentorshipRequest.status == "under_review"),
+            "closed": count(MentorshipRequest, *request_scope, MentorshipRequest.status == "closed"),
+        },
+        "invitations": {
+            "total": count(MentorInvitation, *invitation_scope),
+            "pending": count(MentorInvitation, *invitation_scope, MentorInvitation.status == "pending"),
+            "accepted": count(MentorInvitation, *invitation_scope, MentorInvitation.status == "accepted"),
+            "declined": count(MentorInvitation, *invitation_scope, MentorInvitation.status == "declined"),
+            "cancelled": count(MentorInvitation, *invitation_scope, MentorInvitation.status == "cancelled"),
+        },
+        "sessions": {
+            "total": count(MentorshipSession, *session_scope),
+            "planned": count(MentorshipSession, *session_scope, MentorshipSession.status == "planned"),
+            "completed": count(MentorshipSession, *session_scope, MentorshipSession.status == "completed"),
+            "cancelled": count(MentorshipSession, *session_scope, MentorshipSession.status == "cancelled"),
+        },
+        "contains_patient_data": False,
+        "clinical_outcomes_measured": False,
+    }
 
 
 @app.get("/api/overview")
