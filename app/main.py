@@ -5,7 +5,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from app.matching import rank_mentors
 ROOT=Path(__file__).resolve().parents[1];DATA=ROOT/"data"
-app=FastAPI(title="CareBridge Commons",version="0.2.0",description="Non-clinical cross-border peer-learning prototype.")
+app=FastAPI(title="CareBridge Commons",version="0.3.0",description="Non-clinical cross-border peer-learning prototype.")
+from app.security import router as auth_router
+app.include_router(auth_router)
 app.mount("/static",StaticFiles(directory=str(ROOT/"static")),name="static")
 @app.get("/",response_class=HTMLResponse)
 def home():return (ROOT/"static"/"index.html").read_text(encoding="utf-8")
