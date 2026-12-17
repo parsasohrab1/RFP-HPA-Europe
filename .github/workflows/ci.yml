@@ -15,5 +15,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app scripts
       - run: python scripts/generate_synthetic.py
-      - run: python scripts/fetch_open_indicators.py
       - run: pytest -q
