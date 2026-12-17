@@ -121,3 +121,29 @@ def test_mentor_can_only_read_own_profile(client):
     assert own.status_code == 200
     assert own.json()["specialty"] == "Neurology"
     assert own.json()["opt_in"] is False
+
+
+def test_eligible_endpoint_requires_authentication(client):
+    response = client.get("/api/mentors/eligible")
+    assert response.status_code == 401
+
+
+def test_unavailable_or_paused_mentor_is_not_discoverable(client):
+    headers = auth("mentor@example.test")
+    profile = {
+        "display_name": "Dr Example",
+        "specialty": "Cardiology",
+        "languages": ["English"],
+        "opt_in": True,
+        "availability": "paused",
+    }
+    saved = client.put("/api/mentors/me", json=profile, headers=headers)
+    assert saved.status_code == 200
+    assert saved.json()["discoverable"] is False
+    assert client.get("/api/mentors/eligible", headers=headers).json()["count"] == 0
+
+    profile["availability"] = "unavailable"
+    saved = client.put("/api/mentors/me", json=profile, headers=headers)
+    assert saved.status_code == 200
+    assert saved.json()["discoverable"] is False
+    assert client.get("/api/mentors/eligible", headers=headers).json()["count"] == 0
