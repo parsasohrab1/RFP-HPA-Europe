@@ -41,6 +41,20 @@ Open http://127.0.0.1:8000.
 
 The database and API ports bind to localhost by default. Put a TLS-terminating reverse proxy in front before any remote deployment. Do not commit `.env` or real patient information. The bootstrap endpoint must remain disabled after the first administrator is created.
 
+## Mentor invitation workflow (MVP)
+
+- A coordinator or local clinician creates a mentorship request.
+- The requester can invite only a mentor who has explicitly opted in and is currently marked available.
+- Mentors can view invitations addressed to their own profile and accept or decline them.
+- Request owners can cancel pending invitations; administrators can review all invitations.
+- Duplicate pending invitations are blocked. Closed requests cannot receive new invitations.
+- Invitation acceptance is a peer-learning commitment only; it does not assign patients, grant clinical privileges or authorize cross-border care.
+
+API endpoints:
+- `POST /api/mentorship-requests/{request_id}/invitations`
+- `GET /api/mentor-invitations`
+- `PATCH /api/mentor-invitations/{invitation_id}`
+
 ## Guardrails
 
 No autonomous diagnosis, no patient-specific treatment recommendations, no public identifiable health data, no AI-generated clinical facts without sources. Local institutions own priorities, governance, staffing and evaluation. Mentor ranking is transparent and requires explicit mentor opt-in and local approval; it is not clinical triage.
