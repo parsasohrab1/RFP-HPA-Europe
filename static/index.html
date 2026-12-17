@@ -32,6 +32,8 @@
 <label class="check"><input name="opt_in" type="checkbox"> I explicitly consent to be discoverable for peer-learning matching</label>
 <button type="submit">Save my profile and consent</button>
 </form><p id="profile-status" class="notice" role="status"></p>
+<div class="toolbar"><h3>Mentor invitations</h3><button id="refresh-invitations" class="secondary" type="button">Refresh invitations</button></div>
+<div id="mentor-invitations" class="results" aria-live="polite"></div>
 </div>
 <div id="coord-panel" hidden>
 <h3>Mentor discovery</h3><p class="muted">Only mentors who explicitly opted in and are marked available are listed. Suggestions require local approval and are not clinical triage.</p>
@@ -98,12 +100,13 @@ async function loadProfile() {
 }
 async function enterWorkspace() {
   const me=await api('/api/auth/me');
+  window.currentRole=me.role;
   $('#identity').textContent=me.email+' · '+me.role;
   $('#session-state').textContent='Signed in';
   show($('#login-form'),false); show($('#signed-in'),true);
   show($('#mentor-panel'),['admin','diaspora_mentor'].includes(me.role));
   show($('#coord-panel'),['admin','coordinator','local_clinician'].includes(me.role));
-  if (['admin','diaspora_mentor'].includes(me.role)) await loadProfile();
+  if (['admin','diaspora_mentor'].includes(me.role)) { await loadProfile(); await refreshInvitations(); }
 }
 $('#login-form').addEventListener('submit',async e=>{
   e.preventDefault(); const f=new FormData(e.currentTarget);
@@ -130,9 +133,28 @@ function renderRequests(target, entries) {
     const status=document.createElement('small');status.textContent='Status: '+item.status;
     card.append(title,detail,status);
     if(item.status!=='closed') {
+      const invite=document.createElement('button');invite.type='button';invite.className='secondary';invite.textContent='Invite an eligible mentor';
+      invite.addEventListener('click',async()=>{
+        try {
+          const eligible=await api('/api/mentors/eligible');
+          const choices=document.createElement('div');choices.className='results';
+          if(!eligible.mentors.length){const p=document.createElement('p');p.textContent='No opted-in, available mentors to invite.';choices.append(p);}
+          eligible.mentors.forEach(mentor=>{
+            const row=document.createElement('div');row.className='result-card';
+            const name=document.createElement('strong');name.textContent=mentor.display_name+' · '+mentor.specialty;
+            const send=document.createElement('button');send.type='button';send.className='secondary';send.textContent='Send invitation';
+            send.addEventListener('click',async()=>{
+              try{await api('/api/mentorship-requests/'+item.id+'/invitations',{method:'POST',body:JSON.stringify({mentor_profile_id:Number(mentor.id)})});send.textContent='Invitation sent';send.disabled=true;}
+              catch(err){send.textContent=err.message;}
+            });
+            row.append(name,send);choices.append(row);
+          });
+          card.append(choices);
+        } catch(err){message($('#request-status'),err.message,true);}
+      });
       const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='Close request';
       close.addEventListener('click',async()=>{try{await api('/api/mentorship-requests/'+item.id,{method:'PATCH',body:JSON.stringify({status:'closed'})});await refreshRequests();}catch(err){message($('#request-status'),err.message,true);}});
-      card.append(close);
+      card.append(invite,close);
     }
     target.append(card);
   });
@@ -148,6 +170,28 @@ $('#request-form').addEventListener('submit',async e=>{
   catch(err){message($('#request-status'),err.message,true);}
 });
 $('#refresh-requests').addEventListener('click',refreshRequests);
+async function refreshInvitations(){
+  try{
+    const r=await api('/api/mentor-invitations');
+    const target=$('#mentor-invitations');target.replaceChildren();
+    if(!r.invitations.length){const p=document.createElement('p');p.textContent='No invitations at this time.';target.append(p);return;}
+    r.invitations.forEach(item=>{
+      const card=document.createElement('article');card.className='result-card';
+      const title=document.createElement('strong');title.textContent='Mentorship request #'+item.mentorship_request_id;
+      const status=document.createElement('p');status.textContent='Status: '+item.status;
+      card.append(title,status);
+      if(item.status==='pending' && ['admin','diaspora_mentor'].includes(window.currentRole)){
+        for(const state of ['accepted','declined']){
+          const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=state==='accepted'?'Accept':'Decline';
+          button.addEventListener('click',async()=>{try{await api('/api/mentor-invitations/'+item.id,{method:'PATCH',body:JSON.stringify({status:state})});await refreshInvitations();}catch(err){message(target,err.message,true);}});
+          card.append(button);
+        }
+      }
+      target.append(card);
+    });
+  }catch(err){message($('#mentor-invitations'),err.message,true);}
+}
+$('#refresh-invitations').addEventListener('click',refreshInvitations);
 $('#load-mentors').addEventListener('click',async()=>{
   try { const r=await api('/api/mentors/eligible'); renderCards($('#mentor-list'),r.mentors,'No opted-in and available mentors are currently listed.'); }
   catch(err) { message($('#mentor-list'),err.message,true); }
