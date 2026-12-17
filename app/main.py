@@ -53,6 +53,19 @@ class MentorshipRequest(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class MentorInvitation(Base):
+    __tablename__ = "mentor_invitations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mentorship_request_id: Mapped[int] = mapped_column(Integer, index=True)
+    mentor_profile_id: Mapped[int] = mapped_column(Integer, index=True)
+    created_by: Mapped[str] = mapped_column(String(255), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 Base.metadata.create_all(engine)
 app.include_router(auth_router)
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
@@ -86,6 +99,15 @@ class MentorshipRequestIn(BaseModel):
 
 class MentorshipRequestStatusIn(BaseModel):
     status: Literal["open", "under_review", "closed"]
+
+
+
+class MentorInvitationIn(BaseModel):
+    mentor_profile_id: int = Field(gt=0)
+
+
+class MentorInvitationStatusIn(BaseModel):
+    status: Literal["accepted", "declined", "cancelled"]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -163,6 +185,80 @@ def update_mentorship_request(request_id: int, body: MentorshipRequestStatusIn,
     db.commit()
     audit(db, user.email, "mentorship_request_status_updated")
     return {"id": request.id, "status": request.status}
+
+
+@app.post("/api/mentorship-requests/{request_id}/invitations")
+def invite_mentor(request_id: int, body: MentorInvitationIn,
+        user: User = Depends(roles("admin", "coordinator", "local_clinician")),
+        db: Session = Depends(get_db)):
+    request = db.get(MentorshipRequest, request_id)
+    if request is None or (user.role != "admin" and request.owner_email != user.email):
+        raise HTTPException(status_code=404, detail="Mentorship request not found")
+    if request.status == "closed":
+        raise HTTPException(status_code=409, detail="Cannot invite mentors to a closed request")
+    mentor = db.get(MentorProfile, body.mentor_profile_id)
+    if mentor is None or not mentor.opt_in or mentor.availability != "available":
+        raise HTTPException(status_code=409, detail="Mentor is not eligible for invitation")
+    existing = db.scalar(select(MentorInvitation).where(
+        MentorInvitation.mentorship_request_id == request_id,
+        MentorInvitation.mentor_profile_id == mentor.id,
+        MentorInvitation.status == "pending"))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="A pending invitation already exists")
+    invitation = MentorInvitation(mentorship_request_id=request_id,
+        mentor_profile_id=mentor.id, created_by=user.email)
+    db.add(invitation)
+    db.commit()
+    db.refresh(invitation)
+    audit(db, user.email, "mentor_invitation_created")
+    return {"id": invitation.id, "status": invitation.status}
+
+
+@app.get("/api/mentor-invitations")
+def list_mentor_invitations(
+        user: User = Depends(roles("admin", "coordinator", "local_clinician", "diaspora_mentor")),
+        db: Session = Depends(get_db)):
+    query = select(MentorInvitation)
+    if user.role == "diaspora_mentor":
+        profile = db.scalar(select(MentorProfile).where(MentorProfile.owner_email == user.email))
+        if profile is None:
+            return {"invitations": [], "count": 0}
+        query = query.where(MentorInvitation.mentor_profile_id == profile.id)
+    elif user.role != "admin":
+        query = query.where(MentorInvitation.created_by == user.email)
+    rows = db.scalars(query.order_by(MentorInvitation.created_at.desc())).all()
+    return {"invitations": [{
+        "id": item.id, "mentorship_request_id": item.mentorship_request_id,
+        "mentor_profile_id": item.mentor_profile_id, "status": item.status,
+        "created_at": item.created_at.isoformat()
+    } for item in rows], "count": len(rows)}
+
+
+@app.patch("/api/mentor-invitations/{invitation_id}")
+def respond_to_mentor_invitation(invitation_id: int, body: MentorInvitationStatusIn,
+        user: User = Depends(roles("admin", "coordinator", "local_clinician", "diaspora_mentor")),
+        db: Session = Depends(get_db)):
+    invitation = db.get(MentorInvitation, invitation_id)
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if user.role == "diaspora_mentor":
+        profile = db.scalar(select(MentorProfile).where(MentorProfile.owner_email == user.email))
+        if profile is None or profile.id != invitation.mentor_profile_id:
+            raise HTTPException(status_code=404, detail="Invitation not found")
+        if body.status == "cancelled":
+            raise HTTPException(status_code=403, detail="Mentors may accept or decline invitations only")
+    elif user.role != "admin":
+        if invitation.created_by != user.email:
+            raise HTTPException(status_code=404, detail="Invitation not found")
+        if body.status != "cancelled":
+            raise HTTPException(status_code=403, detail="Only the invited mentor may accept or decline")
+    if invitation.status != "pending":
+        raise HTTPException(status_code=409, detail="Invitation is no longer pending")
+    invitation.status = body.status
+    invitation.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    audit(db, user.email, "mentor_invitation_status_updated")
+    return {"id": invitation.id, "status": invitation.status}
 
 
 @app.put("/api/mentors/me")
