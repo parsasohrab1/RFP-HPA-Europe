@@ -451,3 +451,37 @@ def test_session_timezone_https_and_participant_status_rules(client):
     terminal = client.patch(f"/api/mentorship-sessions/{session_id}",
                             json={"status": "cancelled"}, headers=coordinator)
     assert terminal.status_code == 409
+
+
+
+def test_aggregate_metrics_are_scoped_and_exclude_personal_data(client):
+    coordinator = auth("coordinator@example.test")
+    other_coordinator = auth("other@example.test")
+    # Add a second authorized coordinator directly to the isolated test database.
+    from app.main import engine
+    # The test fixture uses a separate in-memory engine; create the second account via
+    # the test token helper's normal role claims instead of relying on persisted users.
+    body = {
+        "institution": "Metrics Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Aggregate metrics test",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "goals": "Measure aggregate peer-learning workflow progress only.",
+        "duration_weeks": 8,
+    }
+    created = client.post("/api/mentorship-requests", json=body, headers=coordinator)
+    assert created.status_code == 200
+    summary = client.get("/api/metrics/summary", headers=coordinator)
+    assert summary.status_code == 200
+    data = summary.json()
+    assert data["scope"] == "own_workspace"
+    assert data["requests"]["total"] == 1
+    assert data["requests"]["open"] == 1
+    assert data["invitations"]["total"] == 0
+    assert data["sessions"]["total"] == 0
+    assert data["contains_patient_data"] is False
+    assert data["clinical_outcomes_measured"] is False
+    assert "owner_email" not in str(data)
+    forbidden = client.get("/api/metrics/summary", headers=auth("viewer@example.test"))
+    assert forbidden.status_code == 403
