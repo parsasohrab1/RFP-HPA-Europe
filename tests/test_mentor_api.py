@@ -192,3 +192,43 @@ def test_mentorship_requests_are_private_to_requesting_coordinator(client):
     client.post("/api/mentorship-requests", json=body, headers=auth("coordinator@example.test"))
     assert client.get("/api/mentorship-requests", headers=auth("coordinator@example.test")).json()["count"] == 1
     assert client.get("/api/mentorship-requests", headers=auth("viewer@example.test")).status_code == 403
+
+def test_closed_mentorship_request_cannot_be_reopened(client):
+    headers = auth("coordinator@example.test")
+    body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Closed request transition test",
+        "specialty": "Neurology",
+        "languages": ["English"],
+        "goals": "Validate terminal closure of an outdated peer-learning request.",
+        "duration_weeks": 8,
+    }
+    created = client.post("/api/mentorship-requests", json=body, headers=headers)
+    request_id = created.json()["id"]
+    closed = client.patch(f"/api/mentorship-requests/{request_id}",
+                          json={"status": "closed"}, headers=headers)
+    assert closed.status_code == 200
+    repeated = client.patch(f"/api/mentorship-requests/{request_id}",
+                            json={"status": "closed"}, headers=headers)
+    assert repeated.status_code == 200
+    reopened = client.patch(f"/api/mentorship-requests/{request_id}",
+                            json={"status": "open"}, headers=headers)
+    assert reopened.status_code == 409
+
+
+def test_invalid_mentorship_status_is_rejected(client):
+    headers = auth("coordinator@example.test")
+    body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Invalid status test request",
+        "specialty": "Neurology",
+        "languages": ["English"],
+        "goals": "Validate that unsupported workflow states are rejected by the API.",
+        "duration_weeks": 8,
+    }
+    created = client.post("/api/mentorship-requests", json=body, headers=headers)
+    response = client.patch(f"/api/mentorship-requests/{created.json()['id']}",
+                            json={"status": "approved"}, headers=headers)
+    assert response.status_code == 422
