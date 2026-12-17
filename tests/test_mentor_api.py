@@ -300,3 +300,63 @@ def test_ineligible_mentor_cannot_be_invited(client):
         f"/api/mentorship-requests/{request.json()['id']}/invitations",
         json={"mentor_profile_id": profile.json()["profile_id"]}, headers=coordinator)
     assert response.status_code == 409
+
+def test_mentor_cannot_accept_after_withdrawing_consent(client):
+    mentor_headers = auth("mentor@example.test")
+    profile = {
+        "display_name": "Dr Consent Withdrawal",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "opt_in": True,
+        "availability": "available",
+    }
+    saved = client.put("/api/mentors/me", json=profile, headers=mentor_headers)
+    request_body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Consent withdrawal invitation test",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "goals": "Ensure withdrawn mentor consent blocks invitation acceptance.",
+        "duration_weeks": 8,
+    }
+    coordinator = auth("coordinator@example.test")
+    request = client.post("/api/mentorship-requests", json=request_body, headers=coordinator)
+    invitation = client.post(
+        f"/api/mentorship-requests/{request.json()['id']}/invitations",
+        json={"mentor_profile_id": saved.json()["profile_id"]}, headers=coordinator)
+    profile["opt_in"] = False
+    client.put("/api/mentors/me", json=profile, headers=mentor_headers)
+    response = client.patch(f"/api/mentor-invitations/{invitation.json()['id']}",
+                            json={"status": "accepted"}, headers=mentor_headers)
+    assert response.status_code == 409
+
+
+def test_mentor_cannot_accept_invitation_for_closed_request(client):
+    mentor_headers = auth("mentor@example.test")
+    saved = client.put("/api/mentors/me", json={
+        "display_name": "Dr Closed Request",
+        "specialty": "Neurology",
+        "languages": ["English"],
+        "opt_in": True,
+        "availability": "available",
+    }, headers=mentor_headers)
+    coordinator = auth("coordinator@example.test")
+    body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Closed request invitation test",
+        "specialty": "Neurology",
+        "languages": ["English"],
+        "goals": "Ensure invitations cannot be accepted after the request closes.",
+        "duration_weeks": 8,
+    }
+    request = client.post("/api/mentorship-requests", json=body, headers=coordinator)
+    invitation = client.post(
+        f"/api/mentorship-requests/{request.json()['id']}/invitations",
+        json={"mentor_profile_id": saved.json()["profile_id"]}, headers=coordinator)
+    client.patch(f"/api/mentorship-requests/{request.json()['id']}",
+                 json={"status": "closed"}, headers=coordinator)
+    response = client.patch(f"/api/mentor-invitations/{invitation.json()['id']}",
+                            json={"status": "accepted"}, headers=mentor_headers)
+    assert response.status_code == 409
