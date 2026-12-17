@@ -53,6 +53,24 @@ class MentorshipRequest(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class MentorshipSession(Base):
+    __tablename__ = "mentorship_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invitation_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    mentorship_request_id: Mapped[int] = mapped_column(Integer, index=True)
+    mentor_profile_id: Mapped[int] = mapped_column(Integer, index=True)
+    created_by: Mapped[str] = mapped_column(String(255), index=True)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    agenda: Mapped[str] = mapped_column(String(1200))
+    meeting_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="planned", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class MentorInvitation(Base):
     __tablename__ = "mentor_invitations"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -108,6 +126,17 @@ class MentorInvitationIn(BaseModel):
 
 class MentorInvitationStatusIn(BaseModel):
     status: Literal["accepted", "declined", "cancelled"]
+
+
+class MentorshipSessionIn(BaseModel):
+    scheduled_at: datetime
+    duration_minutes: int = Field(default=60, ge=15, le=240)
+    agenda: str = Field(min_length=10, max_length=1200)
+    meeting_url: str | None = Field(default=None, max_length=500)
+
+
+class MentorshipSessionStatusIn(BaseModel):
+    status: Literal["completed", "cancelled"]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -265,6 +294,92 @@ def respond_to_mentor_invitation(invitation_id: int, body: MentorInvitationStatu
     db.commit()
     audit(db, user.email, "mentor_invitation_status_updated")
     return {"id": invitation.id, "status": invitation.status}
+
+
+@app.post("/api/mentor-invitations/{invitation_id}/sessions")
+def create_mentorship_session(invitation_id: int, body: MentorshipSessionIn,
+        user: User = Depends(roles("admin", "coordinator", "local_clinician")),
+        db: Session = Depends(get_db)):
+    invitation = db.get(MentorInvitation, invitation_id)
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    request = db.get(MentorshipRequest, invitation.mentorship_request_id)
+    if request is None or (user.role != "admin" and request.owner_email != user.email):
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if invitation.status != "accepted":
+        raise HTTPException(status_code=409, detail="A session requires an accepted mentor invitation")
+    if request.status == "closed":
+        raise HTTPException(status_code=409, detail="Cannot schedule a session for a closed request")
+    if db.scalar(select(MentorshipSession).where(MentorshipSession.invitation_id == invitation.id)):
+        raise HTTPException(status_code=409, detail="A session already exists for this invitation")
+    if body.scheduled_at.tzinfo is None or body.scheduled_at.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
+    meeting_url = body.meeting_url.strip() if body.meeting_url else None
+    if meeting_url and not meeting_url.startswith("https://"):
+        raise HTTPException(status_code=422, detail="meeting_url must use HTTPS")
+    session = MentorshipSession(
+        invitation_id=invitation.id,
+        mentorship_request_id=request.id,
+        mentor_profile_id=invitation.mentor_profile_id,
+        created_by=user.email,
+        scheduled_at=body.scheduled_at,
+        duration_minutes=body.duration_minutes,
+        agenda=body.agenda,
+        meeting_url=meeting_url,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    audit(db, user.email, "mentorship_session_scheduled")
+    return {"id": session.id, "status": session.status,
+            "scheduled_at": session.scheduled_at.isoformat(),
+            "duration_minutes": session.duration_minutes}
+
+
+@app.get("/api/mentorship-sessions")
+def list_mentorship_sessions(
+        user: User = Depends(roles("admin", "coordinator", "local_clinician", "diaspora_mentor")),
+        db: Session = Depends(get_db)):
+    query = select(MentorshipSession)
+    if user.role != "admin":
+        profile = db.scalar(select(MentorProfile).where(MentorProfile.owner_email == user.email))
+        if user.role == "diaspora_mentor":
+            if profile is None:
+                return {"sessions": [], "count": 0}
+            query = query.where(MentorshipSession.mentor_profile_id == profile.id)
+        else:
+            query = query.where(MentorshipSession.created_by == user.email)
+    rows = db.scalars(query.order_by(MentorshipSession.scheduled_at)).all()
+    return {"sessions": [{
+        "id": item.id, "invitation_id": item.invitation_id,
+        "mentorship_request_id": item.mentorship_request_id,
+        "scheduled_at": item.scheduled_at.isoformat(),
+        "duration_minutes": item.duration_minutes, "agenda": item.agenda,
+        "meeting_url": item.meeting_url, "status": item.status
+    } for item in rows], "count": len(rows)}
+
+
+@app.patch("/api/mentorship-sessions/{session_id}")
+def update_mentorship_session(session_id: int, body: MentorshipSessionStatusIn,
+        user: User = Depends(roles("admin", "coordinator", "local_clinician", "diaspora_mentor")),
+        db: Session = Depends(get_db)):
+    session = db.get(MentorshipSession, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    invitation = db.get(MentorInvitation, session.invitation_id)
+    request = db.get(MentorshipRequest, session.mentorship_request_id)
+    profile = db.scalar(select(MentorProfile).where(MentorProfile.owner_email == user.email)) if user.role == "diaspora_mentor" else None
+    is_mentor = profile is not None and profile.id == session.mentor_profile_id
+    is_owner = request is not None and request.owner_email == user.email
+    if user.role != "admin" and not is_mentor and not is_owner:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.status in {"completed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Session is already in a terminal state")
+    session.status = body.status
+    session.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    audit(db, user.email, "mentorship_session_status_updated")
+    return {"id": session.id, "status": session.status}
 
 
 @app.put("/api/mentors/me")
