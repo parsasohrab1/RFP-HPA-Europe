@@ -247,6 +247,12 @@ def respond_to_mentor_invitation(invitation_id: int, body: MentorInvitationStatu
             raise HTTPException(status_code=404, detail="Invitation not found")
         if body.status == "cancelled":
             raise HTTPException(status_code=403, detail="Mentors may accept or decline invitations only")
+        if body.status == "accepted":
+            if not profile.opt_in or profile.availability != "available":
+                raise HTTPException(status_code=409, detail="Mentor consent or availability has changed")
+            request = db.get(MentorshipRequest, invitation.mentorship_request_id)
+            if request is None or request.status == "closed":
+                raise HTTPException(status_code=409, detail="The mentorship request is no longer open")
     elif user.role != "admin":
         if invitation.created_by != user.email:
             raise HTTPException(status_code=404, detail="Invitation not found")
