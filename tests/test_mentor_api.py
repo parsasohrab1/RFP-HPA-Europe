@@ -232,3 +232,71 @@ def test_invalid_mentorship_status_is_rejected(client):
     response = client.patch(f"/api/mentorship-requests/{created.json()['id']}",
                             json={"status": "approved"}, headers=headers)
     assert response.status_code == 422
+
+def test_mentor_invitation_acceptance_and_access_control(client):
+    coordinator = auth("coordinator@example.test")
+    mentor_headers = auth("mentor@example.test")
+    profile = client.put("/api/mentors/me", json={
+        "display_name": "Dr Invitation",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "opt_in": True,
+        "availability": "available",
+    }, headers=mentor_headers)
+    profile_id = profile.json()["profile_id"]
+    request_body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Mentor invitation lifecycle",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "goals": "Establish structured peer learning and supervised knowledge exchange.",
+        "duration_weeks": 8,
+    }
+    request = client.post("/api/mentorship-requests", json=request_body, headers=coordinator)
+    request_id = request.json()["id"]
+    invited = client.post(f"/api/mentorship-requests/{request_id}/invitations",
+                          json={"mentor_profile_id": profile_id}, headers=coordinator)
+    assert invited.status_code == 200
+    invitation_id = invited.json()["id"]
+    assert client.get("/api/mentor-invitations", headers=mentor_headers).json()["count"] == 1
+
+    duplicate = client.post(f"/api/mentorship-requests/{request_id}/invitations",
+                            json={"mentor_profile_id": profile_id}, headers=coordinator)
+    assert duplicate.status_code == 409
+
+    denied = client.patch(f"/api/mentor-invitations/{invitation_id}",
+                          json={"status": "accepted"}, headers=auth("viewer@example.test"))
+    assert denied.status_code == 403
+    accepted = client.patch(f"/api/mentor-invitations/{invitation_id}",
+                            json={"status": "accepted"}, headers=mentor_headers)
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "accepted"
+    repeated = client.patch(f"/api/mentor-invitations/{invitation_id}",
+                            json={"status": "declined"}, headers=mentor_headers)
+    assert repeated.status_code == 409
+
+
+def test_ineligible_mentor_cannot_be_invited(client):
+    coordinator = auth("coordinator@example.test")
+    profile = client.put("/api/mentors/me", json={
+        "display_name": "Dr Not Available",
+        "specialty": "Cardiology",
+        "languages": ["English"],
+        "opt_in": False,
+        "availability": "available",
+    }, headers=auth("mentor@example.test"))
+    request_body = {
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Eligibility guard test",
+        "specialty": "Cardiology",
+        "languages": ["English"],
+        "goals": "Validate that only opted-in mentors can receive invitations.",
+        "duration_weeks": 8,
+    }
+    request = client.post("/api/mentorship-requests", json=request_body, headers=coordinator)
+    response = client.post(
+        f"/api/mentorship-requests/{request.json()['id']}/invitations",
+        json={"mentor_profile_id": profile.json()["profile_id"]}, headers=coordinator)
+    assert response.status_code == 409
