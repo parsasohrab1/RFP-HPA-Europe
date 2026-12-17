@@ -51,6 +51,8 @@
 </form><p id="request-status" class="notice" role="status"></p>
 <div class="toolbar"><h3>My mentorship requests</h3><button id="refresh-requests" class="secondary" type="button">Refresh requests</button></div>
 <div id="request-list" class="results" aria-live="polite"></div>
+<div class="toolbar"><h3>My mentor invitations</h3><button id="refresh-coord-invitations" class="secondary" type="button">Refresh invitations</button></div>
+<div id="coord-invitations" class="results" aria-live="polite"></div>
 <h3>Request peer-learning matches</h3>
 <form id="match-form" class="form-grid">
 <label>Required specialty<input name="specialty" required minlength="2"></label>
@@ -107,6 +109,7 @@ async function enterWorkspace() {
   show($('#mentor-panel'),['admin','diaspora_mentor'].includes(me.role));
   show($('#coord-panel'),['admin','coordinator','local_clinician'].includes(me.role));
   if (['admin','diaspora_mentor'].includes(me.role)) { await loadProfile(); await refreshInvitations(); }
+  if (['admin','coordinator','local_clinician'].includes(me.role)) await refreshCoordinatorInvitations();
 }
 $('#login-form').addEventListener('submit',async e=>{
   e.preventDefault(); const f=new FormData(e.currentTarget);
@@ -192,6 +195,26 @@ async function refreshInvitations(){
   }catch(err){message($('#mentor-invitations'),err.message,true);}
 }
 $('#refresh-invitations').addEventListener('click',refreshInvitations);
+async function refreshCoordinatorInvitations(){
+  try{
+    const r=await api('/api/mentor-invitations');
+    const target=$('#coord-invitations');target.replaceChildren();
+    if(!r.invitations.length){const p=document.createElement('p');p.textContent='No invitations sent by your account yet.';target.append(p);return;}
+    r.invitations.forEach(item=>{
+      const card=document.createElement('article');card.className='result-card';
+      const title=document.createElement('strong');title.textContent='Request #'+item.mentorship_request_id+' · Mentor profile #'+item.mentor_profile_id;
+      const status=document.createElement('p');status.textContent='Status: '+item.status;
+      card.append(title,status);
+      if(item.status==='pending'){
+        const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel invitation';
+        cancel.addEventListener('click',async()=>{try{await api('/api/mentor-invitations/'+item.id,{method:'PATCH',body:JSON.stringify({status:'cancelled'})});await refreshCoordinatorInvitations();}catch(err){message(target,err.message,true);}});
+        card.append(cancel);
+      }
+      target.append(card);
+    });
+  }catch(err){message($('#coord-invitations'),err.message,true);}
+}
+$('#refresh-coord-invitations').addEventListener('click',refreshCoordinatorInvitations);
 $('#load-mentors').addEventListener('click',async()=>{
   try { const r=await api('/api/mentors/eligible'); renderCards($('#mentor-list'),r.mentors,'No opted-in and available mentors are currently listed.'); }
   catch(err) { message($('#mentor-list'),err.message,true); }
