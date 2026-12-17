@@ -55,6 +55,19 @@ API endpoints:
 - `GET /api/mentor-invitations`
 - `PATCH /api/mentor-invitations/{invitation_id}`
 
+## Mentorship session workflow (MVP)
+
+- After a mentor accepts an invitation, the requesting coordinator/local clinician can schedule one peer-learning session for it.
+- Date/time must include an explicit timezone offset; duration is 15–240 minutes. Optional meeting links must use HTTPS.
+- Both the requesting account and invited mentor can view the session and mark it completed; either participant can cancel it. Administrators have oversight.
+- Sessions are manually refreshed in the portal. The prototype does not send calendar invitations, email/push notifications, or create video meeting rooms.
+- Session agendas are for capacity-building only and must not contain patient-identifiable information.
+
+API endpoints:
+- `POST /api/mentor-invitations/{invitation_id}/sessions`
+- `GET /api/mentorship-sessions`
+- `PATCH /api/mentorship-sessions/{session_id}`
+
 ## Guardrails
 
 No autonomous diagnosis, no patient-specific treatment recommendations, no public identifiable health data, no AI-generated clinical facts without sources. Local institutions own priorities, governance, staffing and evaluation. Mentor ranking is transparent and requires explicit mentor opt-in and local approval; it is not clinical triage.
