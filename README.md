@@ -85,3 +85,5 @@ Official call: https://hpa-international.org/challenge/
 - [Pilot execution and evidence matrix](PILOT_EXECUTION_MATRIX.md)
 
 These are planning artifacts. They do not constitute GDPR approval, DPIA completion, security certification, partner confirmation, or authorization to deploy with real operational or patient data.
+
+- [Synthetic UAT protocol](PILOT_UAT_PROTOCOL.md) — role-based acceptance scenarios and evidence requirements for a controlled non-production pilot.
