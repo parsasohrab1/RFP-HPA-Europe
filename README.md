@@ -77,3 +77,11 @@ No autonomous diagnosis, no patient-specific treatment recommendations, no publi
 English Idea Brief via https://hpa.grantplatform.com/ by 17 January 2027, 23:59 CET. Cover theme fit, local ownership, theory of change, innovation, cross-border value, measurement, sustainability, resources and risks. Full consortium and detailed budget are not required at Idea Phase.
 
 Official call: https://hpa-international.org/challenge/
+
+
+## Pilot governance and readiness
+
+- [Pilot readiness checklist](PILOT_READINESS_CHECKLIST.md)
+- [Pilot execution and evidence matrix](PILOT_EXECUTION_MATRIX.md)
+
+These are planning artifacts. They do not constitute GDPR approval, DPIA completion, security certification, partner confirmation, or authorization to deploy with real operational or patient data.
