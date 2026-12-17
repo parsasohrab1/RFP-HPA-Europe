@@ -102,3 +102,4 @@ The MVP persists mentor profiles in the configured SQLAlchemy database. The prof
 - Non-admin users receive counts only for their own workspace records; administrators receive platform-wide counts.
 - The response contains workflow totals and status counts only; it does not expose names, email addresses, agendas, meeting links or patient information.
 - The endpoint does not measure clinical outcomes, patient outcomes, service quality or causal impact. Those require separately governed data, approved definitions and evaluation protocols.
+- The coordinator workspace displays total/open requests, total/accepted invitations and total/completed sessions. The panel is role-gated to the same roles as the API, supports manual refresh, and labels the figures as workflow activity rather than clinical outcomes.
