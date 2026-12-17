@@ -53,6 +53,8 @@
 <div id="request-list" class="results" aria-live="polite"></div>
 <div class="toolbar"><h3>My mentor invitations</h3><button id="refresh-coord-invitations" class="secondary" type="button">Refresh invitations</button></div>
 <div id="coord-invitations" class="results" aria-live="polite"></div>
+<div class="toolbar"><h3>Scheduled peer-learning sessions</h3><button id="refresh-sessions" class="secondary" type="button">Refresh sessions</button></div>
+<div id="session-list" class="results" aria-live="polite"></div>
 <h3>Request peer-learning matches</h3>
 <form id="match-form" class="form-grid">
 <label>Required specialty<input name="specialty" required minlength="2"></label>
@@ -109,7 +111,7 @@ async function enterWorkspace() {
   show($('#mentor-panel'),['admin','diaspora_mentor'].includes(me.role));
   show($('#coord-panel'),['admin','coordinator','local_clinician'].includes(me.role));
   if (['admin','diaspora_mentor'].includes(me.role)) { await loadProfile(); await refreshInvitations(); }
-  if (['admin','coordinator','local_clinician'].includes(me.role)) await refreshCoordinatorInvitations();
+  if (['admin','coordinator','local_clinician'].includes(me.role)) { await refreshCoordinatorInvitations(); await refreshSessions(); }
 }
 $('#login-form').addEventListener('submit',async e=>{
   e.preventDefault(); const f=new FormData(e.currentTarget);
@@ -205,6 +207,18 @@ async function refreshCoordinatorInvitations(){
       const title=document.createElement('strong');title.textContent='Request #'+item.mentorship_request_id+' · Mentor profile #'+item.mentor_profile_id;
       const status=document.createElement('p');status.textContent='Status: '+item.status;
       card.append(title,status);
+      if(item.status==='accepted'){
+        const schedule=document.createElement('button');schedule.type='button';schedule.className='secondary';schedule.textContent='Schedule session';
+        schedule.addEventListener('click',async()=>{
+          const when=prompt('Session date/time with timezone, e.g. 2027-02-01T10:00:00+01:00');
+          if(!when)return;
+          const agenda=prompt('Peer-learning agenda (no patient-identifiable information):');
+          if(!agenda)return;
+          try{await api('/api/mentor-invitations/'+item.id+'/sessions',{method:'POST',body:JSON.stringify({scheduled_at:when,duration_minutes:60,agenda})});await refreshSessions();schedule.disabled=true;schedule.textContent='Session scheduled';}
+          catch(err){message(target,err.message,true);}
+        });
+        card.append(schedule);
+      }
       if(item.status==='pending'){
         const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel invitation';
         cancel.addEventListener('click',async()=>{try{await api('/api/mentor-invitations/'+item.id,{method:'PATCH',body:JSON.stringify({status:'cancelled'})});await refreshCoordinatorInvitations();}catch(err){message(target,err.message,true);}});
@@ -215,6 +229,28 @@ async function refreshCoordinatorInvitations(){
   }catch(err){message($('#coord-invitations'),err.message,true);}
 }
 $('#refresh-coord-invitations').addEventListener('click',refreshCoordinatorInvitations);
+async function refreshSessions(){
+  try{
+    const r=await api('/api/mentorship-sessions');const target=$('#session-list');target.replaceChildren();
+    if(!r.sessions.length){const p=document.createElement('p');p.textContent='No sessions scheduled yet.';target.append(p);return;}
+    r.sessions.forEach(item=>{
+      const card=document.createElement('article');card.className='result-card';
+      const title=document.createElement('strong');title.textContent='Request #'+item.mentorship_request_id+' · '+new Date(item.scheduled_at).toLocaleString();
+      const detail=document.createElement('p');detail.textContent=item.duration_minutes+' minutes · '+item.agenda+' · Status: '+item.status;
+      card.append(title,detail);
+      if(item.meeting_url){const link=document.createElement('a');link.href=item.meeting_url;link.rel='noopener noreferrer';link.target='_blank';link.textContent='Open meeting link';card.append(link);}
+      if(item.status==='planned'){
+        for(const state of ['completed','cancelled']){
+          const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=state==='completed'?'Mark completed':'Cancel session';
+          button.addEventListener('click',async()=>{try{await api('/api/mentorship-sessions/'+item.id,{method:'PATCH',body:JSON.stringify({status:state})});await refreshSessions();}catch(err){message(target,err.message,true);}});
+          card.append(button);
+        }
+      }
+      target.append(card);
+    });
+  }catch(err){message($('#session-list'),err.message,true);}
+}
+$('#refresh-sessions').addEventListener('click',refreshSessions);
 $('#load-mentors').addEventListener('click',async()=>{
   try { const r=await api('/api/mentors/eligible'); renderCards($('#mentor-list'),r.mentors,'No opted-in and available mentors are currently listed.'); }
   catch(err) { message($('#mentor-list'),err.message,true); }
