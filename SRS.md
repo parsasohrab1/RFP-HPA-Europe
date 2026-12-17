@@ -91,3 +91,14 @@ The MVP persists mentor profiles in the configured SQLAlchemy database. The prof
 - Only the requesting institution account and invited mentor can view/update the session; administrators have oversight.
 - Session states are `planned`, `completed` and `cancelled`; completed/cancelled states are terminal.
 - Session agendas must contain peer-learning objectives only and must not contain patient-identifiable information.
+
+
+## 10. Aggregate workflow monitoring (implemented prototype)
+
+| Endpoint | Method | Required role | Purpose |
+|---|---|---|---|
+| `/api/metrics/summary` | GET | `coordinator`, `local_clinician`, `admin` | Aggregate request, invitation and session counts |
+
+- Non-admin users receive counts only for their own workspace records; administrators receive platform-wide counts.
+- The response contains workflow totals and status counts only; it does not expose names, email addresses, agendas, meeting links or patient information.
+- The endpoint does not measure clinical outcomes, patient outcomes, service quality or causal impact. Those require separately governed data, approved definitions and evaluation protocols.
