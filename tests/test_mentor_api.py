@@ -360,3 +360,85 @@ def test_mentor_cannot_accept_invitation_for_closed_request(client):
     response = client.patch(f"/api/mentor-invitations/{invitation.json()['id']}",
                             json={"status": "accepted"}, headers=mentor_headers)
     assert response.status_code == 409
+
+
+def _create_accepted_invitation(client):
+    mentor_headers = auth("mentor@example.test")
+    profile = client.put("/api/mentors/me", json={
+        "display_name": "Dr Session Mentor",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "opt_in": True,
+        "availability": "available",
+    }, headers=mentor_headers).json()
+    coordinator = auth("coordinator@example.test")
+    request = client.post("/api/mentorship-requests", json={
+        "institution": "Regional Teaching Hospital",
+        "country": "Exampleland",
+        "title": "Session scheduling test",
+        "specialty": "Ophthalmology",
+        "languages": ["English"],
+        "goals": "Schedule structured peer learning with an opted-in mentor.",
+        "duration_weeks": 8,
+    }, headers=coordinator).json()
+    invitation = client.post(
+        f"/api/mentorship-requests/{request['id']}/invitations",
+        json={"mentor_profile_id": profile["profile_id"]}, headers=coordinator).json()
+    return request["id"], invitation["id"], coordinator, mentor_headers
+
+
+def test_session_requires_accepted_invitation_and_owner_scope(client):
+    request_id, invitation_id, coordinator, mentor_headers = _create_accepted_invitation(client)
+    body = {
+        "scheduled_at": "2027-02-01T10:00:00+01:00",
+        "duration_minutes": 60,
+        "agenda": "Discuss local training priorities and peer-learning objectives.",
+    }
+    pending = client.post(f"/api/mentor-invitations/{invitation_id}/sessions",
+                          json=body, headers=coordinator)
+    assert pending.status_code == 409
+    accepted = client.patch(f"/api/mentor-invitations/{invitation_id}",
+                            json={"status": "accepted"}, headers=mentor_headers)
+    assert accepted.status_code == 200
+    created = client.post(f"/api/mentor-invitations/{invitation_id}/sessions",
+                          json=body, headers=coordinator)
+    assert created.status_code == 200
+    assert created.json()["status"] == "planned"
+    duplicate = client.post(f"/api/mentor-invitations/{invitation_id}/sessions",
+                            json=body, headers=coordinator)
+    assert duplicate.status_code == 409
+    denied = client.get("/api/mentorship-sessions", headers=auth("viewer@example.test"))
+    assert denied.status_code == 403
+    assert client.get("/api/mentorship-sessions", headers=coordinator).json()["count"] == 1
+    assert client.get("/api/mentorship-sessions", headers=mentor_headers).json()["count"] == 1
+
+
+def test_session_timezone_https_and_participant_status_rules(client):
+    _, invitation_id, coordinator, mentor_headers = _create_accepted_invitation(client)
+    client.patch(f"/api/mentor-invitations/{invitation_id}",
+                 json={"status": "accepted"}, headers=mentor_headers)
+    no_timezone = client.post(f"/api/mentor-invitations/{invitation_id}/sessions", json={
+        "scheduled_at": "2027-02-01T10:00:00",
+        "agenda": "Review peer-learning objectives and next steps.",
+    }, headers=coordinator)
+    assert no_timezone.status_code == 422
+    insecure_link = client.post(f"/api/mentor-invitations/{invitation_id}/sessions", json={
+        "scheduled_at": "2027-02-01T10:00:00+01:00",
+        "agenda": "Review peer-learning objectives and next steps.",
+        "meeting_url": "http://example.test/meeting",
+    }, headers=coordinator)
+    assert insecure_link.status_code == 422
+    created = client.post(f"/api/mentor-invitations/{invitation_id}/sessions", json={
+        "scheduled_at": "2027-02-01T10:00:00+01:00",
+        "agenda": "Review peer-learning objectives and next steps.",
+    }, headers=coordinator)
+    session_id = created.json()["id"]
+    outsider = client.patch(f"/api/mentorship-sessions/{session_id}",
+                            json={"status": "completed"}, headers=auth("viewer@example.test"))
+    assert outsider.status_code == 403
+    completed = client.patch(f"/api/mentorship-sessions/{session_id}",
+                             json={"status": "completed"}, headers=mentor_headers)
+    assert completed.status_code == 200
+    terminal = client.patch(f"/api/mentorship-sessions/{session_id}",
+                            json={"status": "cancelled"}, headers=coordinator)
+    assert terminal.status_code == 409
