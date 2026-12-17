@@ -51,3 +51,24 @@ The MVP persists mentor profiles in the configured SQLAlchemy database. The prof
 - The eligible-mentor endpoint requires authentication and exposes only display name, specialty, languages, and professional region; it does not expose account email or private biography.
 - Production deployment still requires privacy impact assessment, controller/processor agreements, retention policy, access review, and jurisdiction-specific legal review before any real personal or patient data is processed.
 
+## 8. Mentorship request and invitation workflow (implemented prototype)
+
+| Endpoint | Method | Required role | Purpose |
+|---|---|---|---|
+| `/api/mentorship-requests` | POST | `coordinator`, `local_clinician`, `admin` | Create a non-patient-identifiable peer-learning request |
+| `/api/mentorship-requests` | GET | Same | List own requests; administrators can review all |
+| `/api/mentorship-requests/{request_id}` | PATCH | Same | Move request to `open`, `under_review` or `closed` |
+| `/api/mentorship-requests/{request_id}/invitations` | POST | Same | Invite a specific eligible mentor |
+| `/api/mentor-invitations` | GET | Request roles, admin, diaspora mentor | List invitations within the caller's scope |
+| `/api/mentor-invitations/{invitation_id}` | PATCH | Same | Mentor accepts/declines; requester/admin cancels |
+
+### State and access rules
+
+- A request owner can view and update only requests they created; administrators can review all requests.
+- A closed request is terminal and cannot be reopened; a new request must be created.
+- Invitations can be sent only to a mentor profile that is explicitly opted in and currently available.
+- Duplicate pending invitations for the same request and mentor are rejected.
+- Only the invited mentor can accept or decline. The requester can cancel a pending invitation; administrators have oversight.
+- Invitation states are `pending`, `accepted`, `declined` and `cancelled`. A non-pending invitation cannot be changed.
+- Invitation acceptance is a peer-learning commitment only. It does not create a clinical assignment, referral, employment relationship or permission to access patient records.
+- Request goals and descriptions must not contain patient-identifiable information. The prototype UI warns users, but production-grade automated detection and data-loss prevention remain outstanding.
