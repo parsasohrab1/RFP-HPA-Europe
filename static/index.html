@@ -34,6 +34,8 @@
 </form><p id="profile-status" class="notice" role="status"></p>
 <div class="toolbar"><h3>Mentor invitations</h3><button id="refresh-invitations" class="secondary" type="button">Refresh invitations</button></div>
 <div id="mentor-invitations" class="results" aria-live="polite"></div>
+<div class="toolbar"><h3>My scheduled sessions</h3><button id="refresh-mentor-sessions" class="secondary" type="button">Refresh sessions</button></div>
+<div id="mentor-session-list" class="results" aria-live="polite"></div>
 </div>
 <div id="coord-panel" hidden>
 <h3>Mentor discovery</h3><p class="muted">Only mentors who explicitly opted in and are marked available are listed. Suggestions require local approval and are not clinical triage.</p>
@@ -110,7 +112,7 @@ async function enterWorkspace() {
   show($('#login-form'),false); show($('#signed-in'),true);
   show($('#mentor-panel'),['admin','diaspora_mentor'].includes(me.role));
   show($('#coord-panel'),['admin','coordinator','local_clinician'].includes(me.role));
-  if (['admin','diaspora_mentor'].includes(me.role)) { await loadProfile(); await refreshInvitations(); }
+  if (['admin','diaspora_mentor'].includes(me.role)) { await loadProfile(); await refreshInvitations(); await refreshMentorSessions(); }
   if (['admin','coordinator','local_clinician'].includes(me.role)) { await refreshCoordinatorInvitations(); await refreshSessions(); }
 }
 $('#login-form').addEventListener('submit',async e=>{
@@ -197,6 +199,27 @@ async function refreshInvitations(){
   }catch(err){message($('#mentor-invitations'),err.message,true);}
 }
 $('#refresh-invitations').addEventListener('click',refreshInvitations);
+async function refreshMentorSessions(){
+  try{
+    const r=await api('/api/mentorship-sessions');const target=$('#mentor-session-list');target.replaceChildren();
+    if(!r.sessions.length){const p=document.createElement('p');p.textContent='No sessions scheduled for your accepted invitations.';target.append(p);return;}
+    r.sessions.forEach(item=>{
+      const card=document.createElement('article');card.className='result-card';
+      const title=document.createElement('strong');title.textContent='Request #'+item.mentorship_request_id+' · '+new Date(item.scheduled_at).toLocaleString();
+      const detail=document.createElement('p');detail.textContent=item.duration_minutes+' minutes · '+item.agenda+' · Status: '+item.status;
+      card.append(title,detail);
+      if(item.meeting_url){const link=document.createElement('a');link.href=item.meeting_url;link.rel='noopener noreferrer';link.target='_blank';link.textContent='Open meeting link';card.append(link);}
+      if(item.status==='planned'){
+        const done=document.createElement('button');done.type='button';done.className='secondary';done.textContent='Mark completed';
+        done.addEventListener('click',async()=>{try{await api('/api/mentorship-sessions/'+item.id,{method:'PATCH',body:JSON.stringify({status:'completed'})});await refreshMentorSessions();}catch(err){message(target,err.message,true);}});
+        card.append(done);
+      }
+      target.append(card);
+    });
+  }catch(err){message($('#mentor-session-list'),err.message,true);}
+}
+$('#refresh-mentor-sessions').addEventListener('click',refreshMentorSessions);
+
 async function refreshCoordinatorInvitations(){
   try{
     const r=await api('/api/mentor-invitations');
