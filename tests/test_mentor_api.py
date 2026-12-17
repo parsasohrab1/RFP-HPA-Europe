@@ -456,11 +456,6 @@ def test_session_timezone_https_and_participant_status_rules(client):
 
 def test_aggregate_metrics_are_scoped_and_exclude_personal_data(client):
     coordinator = auth("coordinator@example.test")
-    other_coordinator = auth("other@example.test")
-    # Add a second authorized coordinator directly to the isolated test database.
-    from app.main import engine
-    # The test fixture uses a separate in-memory engine; create the second account via
-    # the test token helper's normal role claims instead of relying on persisted users.
     body = {
         "institution": "Metrics Teaching Hospital",
         "country": "Exampleland",
