@@ -404,13 +404,16 @@ def test_session_requires_accepted_invitation_and_owner_scope(client):
                           json=body, headers=coordinator)
     assert created.status_code == 200
     assert created.json()["status"] == "planned"
+    assert created.json()["scheduled_at"].endswith("+00:00")
     duplicate = client.post(f"/api/mentor-invitations/{invitation_id}/sessions",
                             json=body, headers=coordinator)
     assert duplicate.status_code == 409
     denied = client.get("/api/mentorship-sessions", headers=auth("viewer@example.test"))
     assert denied.status_code == 403
     assert client.get("/api/mentorship-sessions", headers=coordinator).json()["count"] == 1
-    assert client.get("/api/mentorship-sessions", headers=mentor_headers).json()["count"] == 1
+    mentor_sessions = client.get("/api/mentorship-sessions", headers=mentor_headers).json()
+    assert mentor_sessions["count"] == 1
+    assert mentor_sessions["sessions"][0]["scheduled_at"].endswith("+00:00")
 
 
 def test_session_timezone_https_and_participant_status_rules(client):
@@ -428,6 +431,12 @@ def test_session_timezone_https_and_participant_status_rules(client):
         "meeting_url": "http://example.test/meeting",
     }, headers=coordinator)
     assert insecure_link.status_code == 422
+    malformed_link = client.post(f"/api/mentor-invitations/{invitation_id}/sessions", json={
+        "scheduled_at": "2027-02-01T10:00:00+01:00",
+        "agenda": "Review peer-learning objectives and next steps.",
+        "meeting_url": "https://",
+    }, headers=coordinator)
+    assert malformed_link.status_code == 422
     created = client.post(f"/api/mentor-invitations/{invitation_id}/sessions", json={
         "scheduled_at": "2027-02-01T10:00:00+01:00",
         "agenda": "Review peer-learning objectives and next steps.",
