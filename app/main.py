@@ -297,7 +297,6 @@ def respond_to_mentor_invitation(invitation_id: int, body: MentorInvitationStatu
     return {"id": invitation.id, "status": invitation.status}
 
 
-@app.post("/api/mentor-invitations/{invitation_id}/sessions")
 def _session_time_iso(value: datetime) -> str:
     """Serialize database datetimes consistently as timezone-aware UTC."""
     if value.tzinfo is None or value.utcoffset() is None:
@@ -307,6 +306,7 @@ def _session_time_iso(value: datetime) -> str:
     return value.isoformat()
 
 
+@app.post("/api/mentor-invitations/{invitation_id}/sessions")
 def create_mentorship_session(invitation_id: int, body: MentorshipSessionIn,
         user: User = Depends(roles("admin", "coordinator", "local_clinician")),
         db: Session = Depends(get_db)):
