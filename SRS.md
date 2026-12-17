@@ -72,3 +72,22 @@ The MVP persists mentor profiles in the configured SQLAlchemy database. The prof
 - Invitation states are `pending`, `accepted`, `declined` and `cancelled`. A non-pending invitation cannot be changed.
 - Invitation acceptance is a peer-learning commitment only. It does not create a clinical assignment, referral, employment relationship or permission to access patient records.
 - Request goals and descriptions must not contain patient-identifiable information. The prototype UI warns users, but production-grade automated detection and data-loss prevention remain outstanding.
+
+
+## 9. Mentorship session scheduling (implemented prototype)
+
+| Endpoint | Method | Required role | Purpose |
+|---|---|---|---|
+| `/api/mentor-invitations/{invitation_id}/sessions` | POST | Request owner or admin | Schedule a session only after mentor acceptance |
+| `/api/mentorship-sessions` | GET | Request owner, invited mentor, admin | List sessions within participant scope |
+| `/api/mentorship-sessions/{session_id}` | PATCH | Request owner, invited mentor, admin | Mark a planned session completed or cancelled |
+
+### Scheduling and access rules
+
+- A session can be created only for an accepted invitation and an active (not closed) mentorship request.
+- One session is allowed per accepted invitation in this MVP; rescheduling and multiple-session series require a later workflow.
+- Date/time must include an explicit timezone offset. Duration is limited to 15–240 minutes.
+- Optional meeting links must use HTTPS. The application does not create meeting rooms or send calendar/email notifications.
+- Only the requesting institution account and invited mentor can view/update the session; administrators have oversight.
+- Session states are `planned`, `completed` and `cancelled`; completed/cancelled states are terminal.
+- Session agendas must contain peer-learning objectives only and must not contain patient-identifiable information.
