@@ -154,6 +154,10 @@ def update_mentorship_request(request_id: int, body: MentorshipRequestStatusIn,
         raise HTTPException(status_code=404, detail="Mentorship request not found")
     if user.role != "admin" and request.owner_email != user.email:
         raise HTTPException(status_code=404, detail="Mentorship request not found")
+    if request.status == "closed" and body.status != "closed":
+        raise HTTPException(status_code=409, detail="Closed requests are terminal; create a new request")
+    if request.status == body.status:
+        return {"id": request.id, "status": request.status}
     request.status = body.status
     request.updated_at = datetime.now(timezone.utc)
     db.commit()
