@@ -1,1 +1,122 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CareBridge Commons</title><link rel="stylesheet" href="/static/style.css"></head><body><header><b>CareBridge <span>COMMONS</span></b><small>Cross-border peer learning · LMIC health systems</small></header><main><section class="hero"><p>DIASPORA POWER · THE FUTURE DOCTOR</p><h1>Local leadership. Global clinical knowledge.</h1><p>Connect locally led care teams with diaspora peers for mentorship, case learning and stronger referral pathways.</p><em>Prototype demonstration — no patient-level clinical decisions.</em></section><section class="stats"><article><small>SYNTHETIC CASES</small><strong id="cases">—</strong></article><article><small>DEMO COUNTRIES</small><strong id="countries">—</strong></article><article><small>OPEN INDICATORS</small><strong id="indicators">—</strong></article></section><section class="panel"><h2>How the model works</h2><ol><li>Local institution defines a priority capacity gap.</li><li>Opt-in diaspora experts are matched to the local team.</li><li>De-identified peer case discussion and mentorship.</li><li>Local team owns decisions, protocols and evaluation.</li></ol></section><footer>All case records are synthetic. Country-level indicators are not patient records.</footer></main><script>Promise.all(['/api/overview','/api/open-indicators'].map(u=>fetch(u).then(r=>r.json()))).then(([a,b])=>{document.querySelector('#cases').textContent=a.synthetic_cases;document.querySelector('#countries').textContent=(a.countries||[]).length;document.querySelector('#indicators').textContent=b.records||0}).catch(()=>{});</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareBridge Commons</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header><b>CareBridge <span>COMMONS</span></b><small>Cross-border peer learning · LMIC health systems</small></header>
+<main>
+<section class="hero"><p>DIASPORA POWER · THE FUTURE DOCTOR</p><h1>Local leadership. Global clinical knowledge.</h1><p>Connect locally led care teams with diaspora peers for mentorship, case learning and stronger referral pathways.</p><em>Prototype demonstration — no patient-level clinical decisions.</em></section>
+<section class="stats"><article><small>SYNTHETIC CASES</small><strong id="cases">—</strong></article><article><small>DEMO COUNTRIES</small><strong id="countries">—</strong></article><article><small>OPEN INDICATORS</small><strong id="indicators">—</strong></article></section>
+<section class="panel"><h2>How the model works</h2><ol><li>Local institution defines a priority capacity gap.</li><li>Opt-in diaspora experts are matched to the local team.</li><li>De-identified peer case discussion and mentorship.</li><li>Local team owns decisions, protocols and evaluation.</li></ol></section>
+<section class="panel" id="workspace">
+<div class="panel-heading"><div><p class="eyebrow">SECURE WORKSPACE</p><h2>Mentor and coordinator portal</h2></div><span id="session-state" class="status">Not signed in</span></div>
+<p class="muted">Sign in with an account provisioned by the platform administrator. Tokens remain in this browser tab only.</p>
+<form id="login-form" class="form-grid">
+<label>Email<input name="username" type="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Sign in</button>
+</form>
+<div id="signed-in" hidden>
+<div class="toolbar"><p id="identity" class="muted"></p><button id="logout" class="secondary" type="button">Sign out</button></div>
+<div id="mentor-panel" hidden>
+<h3>Your mentor profile</h3><p class="muted">You control your profile, availability and explicit consent to appear in matching. You can withdraw consent at any time by switching opt-in off.</p>
+<form id="profile-form" class="form-grid">
+<label>Display name<input name="display_name" minlength="2" maxlength="120" required></label>
+<label>Specialty<input name="specialty" minlength="2" maxlength="120" required></label>
+<label>Languages (comma-separated)<input name="languages" placeholder="English, German" required></label>
+<label>Professional region<input name="professional_region" maxlength="120"></label>
+<label class="wide">Short professional bio<textarea name="short_bio" maxlength="500" rows="3"></textarea></label>
+<label>Availability<select name="availability"><option value="unavailable">Unavailable</option><option value="available">Available</option><option value="paused">Paused</option></select></label>
+<label class="check"><input name="opt_in" type="checkbox"> I explicitly consent to be discoverable for peer-learning matching</label>
+<button type="submit">Save my profile and consent</button>
+</form><p id="profile-status" class="notice" role="status"></p>
+</div>
+<div id="coord-panel" hidden>
+<h3>Mentor discovery</h3><p class="muted">Only mentors who explicitly opted in and are marked available are listed. Suggestions require local approval and are not clinical triage.</p>
+<button id="load-mentors" type="button" class="secondary">Load eligible mentors</button><div id="mentor-list" class="results" aria-live="polite"></div>
+<h3>Request peer-learning matches</h3>
+<form id="match-form" class="form-grid">
+<label>Required specialty<input name="specialty" required minlength="2"></label>
+<label>Preferred languages (comma-separated)<input name="languages" placeholder="English, French"></label>
+<label>Maximum suggestions<input name="limit" type="number" min="1" max="50" value="10"></label>
+<button type="submit">Find potential mentors</button>
+</form><div id="match-results" class="results" aria-live="polite"></div>
+</div>
+</div>
+</section>
+<footer>All case records are synthetic. Country-level indicators are not patient records. This prototype does not make clinical decisions.</footer>
+</main>
+<script>
+let accessToken = null;
+const $ = (s) => document.querySelector(s);
+const show = (el, yes) => { el.hidden = !yes; };
+async function api(path, options={}) {
+  const headers = new Headers(options.headers || {});
+  if (accessToken) headers.set('Authorization', 'Bearer ' + accessToken);
+  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
+  const response = await fetch(path, {...options, headers});
+  const data = await response.json().catch(()=>({detail:'Unexpected server response'}));
+  if (!response.ok) throw new Error(data.detail || ('Request failed: '+response.status));
+  return data;
+}
+function message(el, text, error=false) { el.textContent=text; el.classList.toggle('error',error); }
+function renderCards(target, entries, emptyText) {
+  target.replaceChildren();
+  if (!entries.length) { const p=document.createElement('p'); p.textContent=emptyText; target.append(p); return; }
+  entries.forEach(item => {
+    const card=document.createElement('article'); card.className='result-card';
+    const title=document.createElement('strong'); title.textContent=item.display_name || item.name || 'Potential mentor';
+    const detail=document.createElement('p'); detail.textContent=[item.specialty,(item.languages||[]).join(', '),item.professional_region].filter(Boolean).join(' · ');
+    card.append(title,detail);
+    if (item.match_reasons?.length) { const reason=document.createElement('small'); reason.textContent='Match signals: '+item.match_reasons.join(', '); card.append(reason); }
+    if (item.requires_local_approval) { const note=document.createElement('small'); note.textContent='Local approval required'; card.append(note); }
+    target.append(card);
+  });
+}
+async function loadProfile() {
+  try {
+    const p=await api('/api/mentors/me'); const f=$('#profile-form');
+    for (const key of ['display_name','specialty','professional_region','short_bio','availability']) f.elements[key].value=p[key]||'';
+    f.elements.languages.value=(p.languages||[]).join(', ');
+    f.elements.opt_in.checked=!!p.opt_in;
+  } catch(e) { if (!String(e.message).includes('not found')) message($('#profile-status'),'No saved profile yet. Complete the form to create one.'); }
+}
+async function enterWorkspace() {
+  const me=await api('/api/auth/me');
+  $('#identity').textContent=me.email+' · '+me.role;
+  $('#session-state').textContent='Signed in';
+  show($('#login-form'),false); show($('#signed-in'),true);
+  show($('#mentor-panel'),['admin','diaspora_mentor'].includes(me.role));
+  show($('#coord-panel'),['admin','coordinator','local_clinician'].includes(me.role));
+  if (['admin','diaspora_mentor'].includes(me.role)) await loadProfile();
+}
+$('#login-form').addEventListener('submit',async e=>{
+  e.preventDefault(); const f=new FormData(e.currentTarget);
+  const body=new URLSearchParams({username:f.get('username'),password:f.get('password')});
+  try { const r=await fetch('/api/auth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    const data=await r.json(); if(!r.ok) throw new Error(data.detail||'Sign-in failed');
+    accessToken=data.access_token; await enterWorkspace();
+  } catch(err) { message($('#session-state'),err.message,true); }
+});
+$('#logout').addEventListener('click',()=>{accessToken=null;show($('#signed-in'),false);show($('#login-form'),true);$('#session-state').textContent='Not signed in';$('#identity').textContent='';});
+$('#profile-form').addEventListener('submit',async e=>{
+  e.preventDefault(); const f=e.currentTarget;
+  const body={display_name:f.elements.display_name.value.trim(),specialty:f.elements.specialty.value.trim(),languages:f.elements.languages.value.split(',').map(x=>x.trim()).filter(Boolean),professional_region:f.elements.professional_region.value.trim()||null,short_bio:f.elements.short_bio.value.trim()||null,opt_in:f.elements.opt_in.checked,availability:f.elements.availability.value};
+  try { const r=await api('/api/mentors/me',{method:'PUT',body:JSON.stringify(body)}); message($('#profile-status'),r.discoverable?'Profile saved. You are discoverable to authenticated coordinators.':'Profile saved. You are not currently discoverable.'); }
+  catch(err) { message($('#profile-status'),err.message,true); }
+});
+$('#load-mentors').addEventListener('click',async()=>{
+  try { const r=await api('/api/mentors/eligible'); renderCards($('#mentor-list'),r.mentors,'No opted-in and available mentors are currently listed.'); }
+  catch(err) { message($('#mentor-list'),err.message,true); }
+});
+$('#match-form').addEventListener('submit',async e=>{
+  e.preventDefault(); const f=e.currentTarget;
+  const body={specialty:f.elements.specialty.value.trim(),languages:f.elements.languages.value.split(',').map(x=>x.trim()).filter(Boolean),limit:Number(f.elements.limit.value)};
+  try { const r=await api('/api/match',{method:'POST',body:JSON.stringify(body)}); renderCards($('#match-results'),r.matches,'No suitable opted-in mentors found for these criteria.'); const note=document.createElement('p');note.className='notice';note.textContent=r.notice+' Local approval required: '+r.requires_local_approval;$('#match-results').append(note); }
+  catch(err) { message($('#match-results'),err.message,true); }
+});
+Promise.all(['/api/overview','/api/open-indicators'].map(u=>fetch(u).then(r=>r.json()))).then(([a,b])=>{$('#cases').textContent=a.synthetic_cases??0;$('#countries').textContent=(a.countries||[]).length;$('#indicators').textContent=b.records??0;}).catch(()=>{});
+</script>
+</body></html>
