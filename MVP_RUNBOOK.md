@@ -8,12 +8,14 @@ python scripts/fetch_open_indicators.py
 python scripts/fetch_who_indicators.py
 uvicorn app.main:app --reload
 ``
-Open http://127.0.0.1:8000 for the public overview and role-aware workspace; use /docs for the API contract.
+Open http://127.0.0.1:8000 for the public overview and role-aware workspace; use /docs for the API contract. Key routes: `/api/mentorship-requests` (GET/POST), `/api/mentorship-requests/{id}` (PATCH status), `/api/mentors/me` (GET/PUT), `/api/mentors/eligible` (GET), and `/api/match` (POST).
 
 ## Portal workflows
 - An administrator provisions accounts through the authenticated administration workflow/API.
 - Diaspora mentors sign in and maintain their own profile, languages, specialty, availability and explicit discoverability consent.
 - Coordinators and local clinicians can inspect only opted-in, available mentors and request peer-learning suggestions.
+- Coordinators and local clinicians can create persistent mentorship requests, list their own requests and update their status (`open`, `under_review`, `closed`); administrators can review all requests.
+- Request forms are for institutional capacity-building needs only. Never enter patient names, identifiers, images, records or other patient-identifiable details.
 - Matching suggestions are non-clinical and require local approval. They do not assign care, triage patients or recommend treatment.
 - Sign-out clears the access token from the current browser page. The prototype keeps the token in tab memory rather than persistent browser storage.
 
