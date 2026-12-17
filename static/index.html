@@ -38,6 +38,16 @@
 <div id="mentor-session-list" class="results" aria-live="polite"></div>
 </div>
 <div id="coord-panel" hidden>
+<section class="panel" id="workflow-metrics">
+<div class="toolbar"><div><p class="eyebrow">WORKSPACE MONITORING</p><h3>Peer-learning activity</h3></div><button id="refresh-metrics" class="secondary" type="button">Refresh metrics</button></div>
+<p class="muted">Aggregate workflow counts only. These figures do not measure clinical outcomes and contain no patient-level data.</p>
+<div class="stats">
+<article><small>REQUESTS · TOTAL / OPEN</small><strong id="metric-requests">—</strong></article>
+<article><small>INVITATIONS · TOTAL / ACCEPTED</small><strong id="metric-invitations">—</strong></article>
+<article><small>SESSIONS · TOTAL / COMPLETED</small><strong id="metric-sessions">—</strong></article>
+</div>
+<p id="metrics-scope" class="muted" role="status">Sign in to load workspace metrics.</p>
+</section>
 <h3>Mentor discovery</h3><p class="muted">Only mentors who explicitly opted in and are marked available are listed. Suggestions require local approval and are not clinical triage.</p>
 <button id="load-mentors" type="button" class="secondary">Load eligible mentors</button><div id="mentor-list" class="results" aria-live="polite"></div>
 <h3>New mentorship request</h3>
@@ -113,7 +123,7 @@ async function enterWorkspace() {
   show($('#mentor-panel'),['admin','diaspora_mentor'].includes(me.role));
   show($('#coord-panel'),['admin','coordinator','local_clinician'].includes(me.role));
   if (['admin','diaspora_mentor'].includes(me.role)) { await loadProfile(); await refreshInvitations(); await refreshMentorSessions(); }
-  if (['admin','coordinator','local_clinician'].includes(me.role)) { await refreshCoordinatorInvitations(); await refreshSessions(); }
+  if (['admin','coordinator','local_clinician'].includes(me.role)) { await refreshMetrics(); await refreshCoordinatorInvitations(); await refreshSessions(); }
 }
 $('#login-form').addEventListener('submit',async e=>{
   e.preventDefault(); const f=new FormData(e.currentTarget);
@@ -219,6 +229,21 @@ async function refreshMentorSessions(){
   }catch(err){message($('#mentor-session-list'),err.message,true);}
 }
 $('#refresh-mentor-sessions').addEventListener('click',refreshMentorSessions);
+
+async function refreshMetrics(){
+  const targets={requests:$('#metric-requests'),invitations:$('#metric-invitations'),sessions:$('#metric-sessions')};
+  try{
+    const m=await api('/api/metrics/summary');
+    targets.requests.textContent=m.requests.total+' / '+m.requests.open;
+    targets.invitations.textContent=m.invitations.total+' / '+m.invitations.accepted;
+    targets.sessions.textContent=m.sessions.total+' / '+m.sessions.completed;
+    $('#metrics-scope').textContent=(m.scope==='all'?'Platform-wide administrator view':'Your workspace only')+' · Workflow activity only · Clinical outcomes not measured';
+  }catch(err){
+    Object.values(targets).forEach(el=>el.textContent='—');
+    message($('#metrics-scope'),'Metrics unavailable: '+err.message,true);
+  }
+}
+$('#refresh-metrics').addEventListener('click',refreshMetrics);
 
 async function refreshCoordinatorInvitations(){
   try{
