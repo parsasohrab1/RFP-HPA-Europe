@@ -34,7 +34,7 @@ The evaluator refuses missing labels, missing provenance, empty input, and any s
 
 ## Interpretation
 
-These are ranking metrics against independent relevance judgments, not clinical outcomes. If enough real data exist, add request-level temporal or institution-level holdouts before model/rule changes. Compare the current rule baseline against candidate alternatives on the same held-out requests; do not optimize on the test requests. MAE/RMSE are not appropriate for binary relevance ranking.
+These are ranking metrics against independent relevance judgments, not clinical outcomes. Ranking metrics are computed only over eligible mentors (explicit opt-in and currently available). Relevant but ineligible mentors remain in the overall relevance-coverage denominator and are reported separately; they are not treated as rankable candidates. Recall@K and average-precision denominators use eligible relevant candidates. The evaluator rejects duplicate request/mentor pairs and invalid boolean values. If enough real data exist, add request-level temporal or institution-level holdouts before model/rule changes. Compare the current rule baseline against candidate alternatives on the same held-out requests; do not optimize on the test requests. MAE/RMSE are not appropriate for binary relevance ranking.
 
 ## Current status
 
