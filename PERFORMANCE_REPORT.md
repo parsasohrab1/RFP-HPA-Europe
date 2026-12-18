@@ -46,6 +46,6 @@ These are intentional unavailable values, not zeroes. The rule score is a design
 
 ## 5. Current conclusion
 
-No defensible real-data MAE, RMSE, accuracy, F1 or ranking-quality score can be extracted from the currently tracked CareBridge data and implementation. The current implementation has rule weights and software tests, but no real labeled matching outcomes. The latest CI workflow validates code/tests and generates synthetic demonstration requests; it does not train or evaluate a model on downloaded WHO/World Bank data.
+No defensible real-data MAE, RMSE, accuracy, F1 or ranking-quality score can be extracted from the currently tracked CareBridge data and implementation. The current implementation has rule weights and software tests, but no real labeled matching outcomes. A strict evaluator is now available at scripts/evaluate_real_matching.py; it calculates MRR, MAP, Precision@K, Recall@K, NDCG@K and coverage only from de-identified, independently adjudicated real request/mentor pairs, and rejects synthetic rows. Its input schema and run instructions are documented in REAL_MATCHING_EVALUATION.md. No real labelled pair file was present when this evaluator was added, so no real metrics are claimed. The latest CI workflow validates code/tests and generates synthetic demonstration requests; it does not train or evaluate a model on downloaded WHO/World Bank data.
 
 No performance number is fabricated or substituted with a synthetic-data result.
